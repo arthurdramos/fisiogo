@@ -304,7 +304,7 @@ function NotificacoesSection() {
   };
 
   return (
-    <div>
+    <div id="notificacoes" className="scroll-mt-6">
       <h2 className="mb-1 font-serif font-semibold">Notificações</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Receba às 18h um aviso das sessões do dia seguinte, para lembrar os pacientes pelo WhatsApp, e um lembrete 1h
@@ -600,7 +600,7 @@ function AgendamentoSection() {
   };
 
   return (
-    <div>
+    <div id="agendamento-online" className="scroll-mt-6">
       <h2 className="mb-1 font-serif font-semibold">Agendamento online</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Uma página com seus horários livres para os pacientes pedirem um horário. Cada pedido chega na Agenda para você

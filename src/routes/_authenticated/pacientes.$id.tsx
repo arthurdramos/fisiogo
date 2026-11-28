@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,13 +23,20 @@ import { splitReceivable, type ReceivableSplit } from "@/lib/receivable";
 import { extractErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
+const ABAS = ["sessoes", "cobranca", "plano", "contatos"] as const;
+type Aba = (typeof ABAS)[number];
+
 export const Route = createFileRoute("/_authenticated/pacientes/$id")({
   head: () => ({ meta: [{ title: "Paciente — FisioGO" }] }),
+  // ?aba=cobranca abre direto numa aba (usado pelos Primeiros passos).
+  validateSearch: (search: Record<string, unknown>): { aba?: Aba } =>
+    ABAS.includes(search.aba as Aba) ? { aba: search.aba as Aba } : {},
   component: PatientDetail,
 });
 
 function PatientDetail() {
   const { id } = Route.useParams();
+  const { aba } = Route.useSearch();
   const qc = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -239,7 +246,7 @@ function PatientDetail() {
 
       <SaldoSection patientId={id} aReceber={aReceber} />
 
-      <Tabs defaultValue="sessoes">
+      <Tabs defaultValue={aba ?? "sessoes"}>
         <TabsList>
           <TabsTrigger value="sessoes">Sessões</TabsTrigger>
           <TabsTrigger value="cobranca">Cobrança</TabsTrigger>
@@ -472,6 +479,7 @@ function SessionsSection({
   }>;
 }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [editing, setEditing] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
 
@@ -490,6 +498,7 @@ function SessionsSection({
     onSuccess: () => {
       toast.success("Evolução salva");
       qc.invalidateQueries({ queryKey: ["patient-sessions", patientId] });
+      qc.invalidateQueries({ queryKey: ["onboarding"] });
       setEditing(null);
     },
   });
@@ -503,7 +512,21 @@ function SessionsSection({
       }
       await markSessionRealizada(id, patientId);
     },
-    onSuccess: invalidateAll,
+    onSuccess: (_data, { id, status }) => {
+      invalidateAll();
+      qc.invalidateQueries({ queryKey: ["onboarding"] });
+      qc.invalidateQueries({ queryKey: ["sessions-to-register"] });
+      if (status !== "realizada") return;
+      // Logo após realizar, já abre a evolução (se vazia) e mostra o efeito no financeiro.
+      const session = sessions.find((s) => s.id === id);
+      if (session && !session.notes_evolucao) {
+        setEditing(id);
+        setNotes("");
+      }
+      toast.success("Sessão registrada! Ela já entrou no seu financeiro.", {
+        action: { label: "Ver financeiro", onClick: () => navigate({ to: "/financeiro" }) },
+      });
+    },
     onError: (e) => toast.error(extractErrorMessage(e) ?? "Erro"),
   });
 
@@ -542,6 +565,15 @@ function SessionsSection({
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {s.status === "agendada" && new Date(s.scheduled_at) <= new Date() && (
+                <Button
+                  size="sm"
+                  onClick={() => updateStatus.mutate({ id: s.id, status: "realizada" })}
+                  disabled={updateStatus.isPending}
+                >
+                  Marcar como realizada
+                </Button>
+              )}
               {s.status === "realizada" && !s.pago && (
                 <Button size="sm" variant="outline" onClick={() => markPaid.mutate(s.id)} disabled={markPaid.isPending}>
                   Marcar como pago

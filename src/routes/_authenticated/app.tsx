@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, startOfDay, addDays } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Calendar, Users, Plus } from "lucide-react";
+import { OnboardingChecklist } from "@/components/onboarding-checklist";
 
 export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({ meta: [{ title: "Início — FisioGO" }] }),
@@ -28,6 +29,23 @@ function Dashboard() {
     },
   });
 
+  // Sessões que já passaram e continuam "agendada": sem isso elas somem da
+  // tela Início (que só mostra as futuras) e o atendimento nunca é registrado.
+  const toRegister = useQuery({
+    queryKey: ["sessions-to-register"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("sessions")
+        .select("id, scheduled_at, patient_id, patients(nome)")
+        .eq("status", "agendada")
+        .lte("scheduled_at", new Date().toISOString())
+        .order("scheduled_at", { ascending: false })
+        .limit(5);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
   const patientCount = useQuery({
     queryKey: ["patient-count"],
     queryFn: async () => {
@@ -47,6 +65,37 @@ function Dashboard() {
           <p className="mt-1 text-sm text-muted-foreground">Sua semana em um olhar.</p>
         </div>
       </div>
+
+      <OnboardingChecklist />
+
+      {!!toRegister.data?.length && (
+        <div className="mb-8 rounded-xl border border-amber-200 bg-amber-50/60">
+          <div className="border-b border-amber-200 px-5 py-4">
+            <h2 className="font-serif text-lg font-semibold">Sessões para registrar</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Já aconteceram e ainda estão como agendadas. Registre para lançar a evolução e o valor no financeiro.
+            </p>
+          </div>
+          <ul className="divide-y divide-amber-200">
+            {toRegister.data.map((s) => {
+              const patient = s.patients as { nome: string } | null;
+              return (
+                <li key={s.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{patient?.nome ?? "Paciente"}</p>
+                    <p className="text-xs text-muted-foreground">{formatDateTime(s.scheduled_at)}</p>
+                  </div>
+                  <Button asChild size="sm" className="shrink-0">
+                    <Link to="/pacientes/$id" params={{ id: s.patient_id }}>
+                      Registrar
+                    </Link>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       <div className="mb-8 grid gap-4 sm:grid-cols-2">
         <div className="rounded-xl border border-border bg-card p-5">

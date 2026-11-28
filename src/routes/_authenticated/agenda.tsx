@@ -28,8 +28,11 @@ export const Route = createFileRoute("/_authenticated/agenda")({
   head: () => ({ meta: [{ title: "Agenda — FisioGO" }] }),
   // ?dia=AAAA-MM-DD abre direto a visão do dia — é pra onde aponta o aviso
   // da véspera ("você tem N sessões amanhã").
-  validateSearch: (search: Record<string, unknown>): { dia?: string } =>
-    typeof search.dia === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.dia) ? { dia: search.dia } : {},
+  // ?nova=1 abre direto o formulário de nova sessão (usado pelos Primeiros passos).
+  validateSearch: (search: Record<string, unknown>): { dia?: string; nova?: boolean } => ({
+    ...(typeof search.dia === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.dia) ? { dia: search.dia } : {}),
+    ...(search.nova ? { nova: true } : {}),
+  }),
   component: Agenda,
 });
 
@@ -51,10 +54,10 @@ function parseDia(dia: string) {
 }
 
 function Agenda() {
-  const { dia } = Route.useSearch();
+  const { dia, nova } = Route.useSearch();
   const [view, setView] = useState<ViewMode>(dia ? "dia" : "semana");
   const [anchor, setAnchor] = useState(() => (dia ? parseDia(dia) : startOfDay(new Date())));
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!nova);
 
   const qc = useQueryClient();
 

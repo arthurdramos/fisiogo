@@ -21,12 +21,16 @@ import { extractErrorMessage } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/pacientes/")({
   head: () => ({ meta: [{ title: "Pacientes — FisioGO" }] }),
+  // ?novo=1 abre direto o formulário de novo paciente (usado pelos Primeiros passos).
+  validateSearch: (search: Record<string, unknown>): { novo?: boolean } =>
+    search.novo ? { novo: true } : {},
   component: PatientsList,
 });
 
 function PatientsList() {
+  const { novo } = Route.useSearch();
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!novo);
   const qc = useQueryClient();
 
   const patients = useQuery({
