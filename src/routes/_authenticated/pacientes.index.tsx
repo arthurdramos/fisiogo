@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -32,6 +32,7 @@ function PatientsList() {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(!!novo);
   const qc = useQueryClient();
+  const navigate = useNavigate();
 
   const patients = useQuery({
     queryKey: ["patients"],
@@ -80,7 +81,10 @@ function PatientsList() {
       toast.success("Paciente cadastrado");
       qc.invalidateQueries({ queryKey: ["patients"] });
       qc.invalidateQueries({ queryKey: ["patient-count"] });
+      qc.invalidateQueries({ queryKey: ["onboarding"] });
       setOpen(false);
+      // Veio dos Primeiros passos (?novo): volta pro Início para seguir o roteiro.
+      if (novo) navigate({ to: "/app" });
     },
     onError: (e) => toast.error(extractErrorMessage(e) ?? "Erro"),
   });
@@ -187,6 +191,9 @@ function PatientDialog({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Novo paciente</DialogTitle>
+        <p className="text-sm text-muted-foreground">
+          Só o nome é obrigatório. O resto você pode preencher agora ou depois, na ficha do paciente.
+        </p>
       </DialogHeader>
       <form
         className="space-y-4"
@@ -202,7 +209,7 @@ function PatientDialog({
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label>CPF</Label>
+            <Label>CPF <span className="font-normal text-muted-foreground">(opcional)</span></Label>
             <Input
               value={form.cpf}
               placeholder="000.000.000-00"
@@ -211,20 +218,20 @@ function PatientDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label>Telefone</Label>
+            <Label>Telefone <span className="font-normal text-muted-foreground">(opcional)</span></Label>
             <Input value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} />
           </div>
           <div className="space-y-2">
-            <Label>Data de nascimento</Label>
+            <Label>Data de nascimento <span className="font-normal text-muted-foreground">(opcional)</span></Label>
             <Input type="date" value={form.data_nascimento} onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })} />
           </div>
         </div>
         <div className="space-y-2">
-          <Label>Email</Label>
+          <Label>Email <span className="font-normal text-muted-foreground">(opcional)</span></Label>
           <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </div>
         <div className="space-y-2">
-          <Label>AP / Histórico</Label>
+          <Label>AP / Histórico <span className="font-normal text-muted-foreground">(opcional)</span></Label>
           <Textarea
             rows={2}
             placeholder="Ex: Demência dos corpos de Lewy"
@@ -233,7 +240,7 @@ function PatientDialog({
           />
         </div>
         <div className="space-y-2">
-          <Label>Quadro clínico</Label>
+          <Label>Quadro clínico <span className="font-normal text-muted-foreground">(opcional)</span></Label>
           <Textarea
             rows={2}
             value={form.queixa_principal}
@@ -242,7 +249,7 @@ function PatientDialog({
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label>Valor por sessão (R$)</Label>
+            <Label>Valor por sessão (R$) <span className="font-normal text-muted-foreground">(opcional)</span></Label>
             <Input
               type="number"
               step="0.01"
@@ -253,7 +260,7 @@ function PatientDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label>Custo por sessão (R$)</Label>
+            <Label>Custo por sessão (R$) <span className="font-normal text-muted-foreground">(opcional)</span></Label>
             <Input
               type="number"
               step="0.01"
@@ -266,7 +273,7 @@ function PatientDialog({
           </div>
         </div>
         <div className="space-y-2">
-          <Label>Observações</Label>
+          <Label>Observações <span className="font-normal text-muted-foreground">(opcional)</span></Label>
           <Textarea rows={3} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} />
         </div>
         <DialogFooter>

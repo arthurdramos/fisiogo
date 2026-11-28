@@ -1,9 +1,10 @@
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Check, X } from "lucide-react";
+import { Check, Copy, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 // "Primeiros passos" da tela Início. O progresso vem dos dados reais (não
 // de um registro de passos), então já aparece certo pra quem fez parte do
@@ -15,6 +16,8 @@ type Step = {
   cta: string;
   done: boolean;
   link: (children: ReactNode) => ReactNode;
+  // Ação extra mostrada quando o passo já está concluído.
+  doneAction?: ReactNode;
 };
 
 const count = (q: PromiseLike<{ count: number | null; error: unknown }>) =>
@@ -50,7 +53,7 @@ function useOnboardingStatus() {
         ),
         count(supabase.from("billing_reports").select("id", head)),
         count(supabase.from("push_subscriptions").select("id", head)),
-        supabase.from("booking_settings").select("ativo").maybeSingle(),
+        supabase.from("booking_settings").select("ativo, slug").maybeSingle(),
         supabase
           .from("sessions")
           .select("patient_id")
@@ -80,6 +83,7 @@ function useOnboardingStatus() {
         relatorios,
         push,
         bookingAtivo: !!booking.data?.ativo,
+        bookingSlug: booking.data?.slug ?? null,
         pacienteParaRegistrar: pendente.data?.patient_id ?? qualquer.data?.patient_id ?? null,
         pacienteComRealizada: realizada.data?.patient_id ?? null,
       };
@@ -142,7 +146,7 @@ export function OnboardingChecklist() {
       cta: "Ativar avisos",
       done: s.push > 0,
       link: (c) => (
-        <Link to="/perfil" hash="notificacoes">
+        <Link to="/perfil" search={{ passo: "avisos" }}>
           {c}
         </Link>
       ),
@@ -152,8 +156,27 @@ export function OnboardingChecklist() {
       desc: "Seus pacientes pedem horário direto na sua agenda, pelo link na bio ou no WhatsApp.",
       cta: "Ativar link",
       done: s.bookingAtivo,
+      doneAction: s.bookingSlug ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="shrink-0"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(
+                `${window.location.origin}/agendar/${s.bookingSlug}`,
+              );
+              toast.success("Link copiado. Cole na bio do Instagram ou mande pelo WhatsApp.");
+            } catch {
+              toast.error("Não foi possível copiar. Copie o link em Perfil → Agendamento online.");
+            }
+          }}
+        >
+          <Copy className="mr-1 h-3.5 w-3.5" /> Copiar link
+        </Button>
+      ) : undefined,
       link: (c) => (
-        <Link to="/perfil" hash="agendamento-online">
+        <Link to="/perfil" search={{ passo: "agendamento" }}>
           {c}
         </Link>
       ),
@@ -165,7 +188,11 @@ export function OnboardingChecklist() {
       done: s.registradas > 0,
       link: (c) =>
         s.pacienteParaRegistrar ? (
-          <Link to="/pacientes/$id" params={{ id: s.pacienteParaRegistrar }}>
+          <Link
+            to="/pacientes/$id"
+            params={{ id: s.pacienteParaRegistrar }}
+            search={{ de: "inicio" }}
+          >
             {c}
           </Link>
         ) : (
@@ -184,7 +211,7 @@ export function OnboardingChecklist() {
           <Link
             to="/pacientes/$id"
             params={{ id: s.pacienteComRealizada }}
-            search={{ aba: "cobranca" }}
+            search={{ aba: "cobranca", de: "inicio" }}
           >
             {c}
           </Link>
@@ -249,6 +276,7 @@ export function OnboardingChecklist() {
               </p>
               {!st.done && <p className="mt-0.5 text-xs text-muted-foreground">{st.desc}</p>}
             </div>
+            {st.done && st.doneAction}
             {!st.done && (
               <Button
                 asChild

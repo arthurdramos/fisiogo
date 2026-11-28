@@ -28,9 +28,12 @@ type Aba = (typeof ABAS)[number];
 
 export const Route = createFileRoute("/_authenticated/pacientes/$id")({
   head: () => ({ meta: [{ title: "Paciente — FisioGO" }] }),
-  // ?aba=cobranca abre direto numa aba (usado pelos Primeiros passos).
-  validateSearch: (search: Record<string, unknown>): { aba?: Aba } =>
-    ABAS.includes(search.aba as Aba) ? { aba: search.aba as Aba } : {},
+  // ?aba=cobranca abre direto numa aba; ?de=inicio: veio dos Primeiros passos
+  // e, ao concluir o passo (registro/relatório), volta pro Início.
+  validateSearch: (search: Record<string, unknown>): { aba?: Aba; de?: "inicio" } => ({
+    ...(ABAS.includes(search.aba as Aba) ? { aba: search.aba as Aba } : {}),
+    ...(search.de === "inicio" ? { de: "inicio" as const } : {}),
+  }),
   component: PatientDetail,
 });
 
@@ -480,6 +483,8 @@ function SessionsSection({
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { de } = Route.useSearch();
+  const voltarAoInicio = () => navigate({ to: "/app" });
   const [editing, setEditing] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
 
@@ -495,11 +500,13 @@ function SessionsSection({
       const { error } = await supabase.from("sessions").update({ notes_evolucao: value }).eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, { id }) => {
       toast.success("Evolução salva");
       qc.invalidateQueries({ queryKey: ["patient-sessions", patientId] });
       qc.invalidateQueries({ queryKey: ["onboarding"] });
       setEditing(null);
+      // Passo "Registre o atendimento" = realizada + evolução: concluído aqui.
+      if (de && sessions.find((s) => s.id === id)?.status === "realizada") voltarAoInicio();
     },
   });
 
@@ -522,6 +529,8 @@ function SessionsSection({
       if (session && !session.notes_evolucao) {
         setEditing(id);
         setNotes("");
+      } else if (de) {
+        voltarAoInicio();
       }
       toast.success("Sessão registrada! Ela já entrou no seu financeiro.", {
         action: { label: "Ver financeiro", onClick: () => navigate({ to: "/financeiro" }) },
@@ -1074,6 +1083,9 @@ function ReportOptionsDialog({
   } | null;
   onGenerated: () => void;
 }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { de } = Route.useSearch();
   const compiledEvolucoes = useMemo(() => {
     const comNotas = sessions.filter((s) => s.notes_evolucao);
     if (comNotas.length === 0) return "";
@@ -1193,6 +1205,8 @@ function ReportOptionsDialog({
       toast.success("Relatório gerado");
       downloadBlob(blob, `relatorio-${patient.nome}.pdf`);
       onGenerated();
+      qc.invalidateQueries({ queryKey: ["onboarding"] });
+      if (de) navigate({ to: "/app" });
     },
     onError: (e) => toast.error(extractErrorMessage(e) ?? "Erro"),
   });

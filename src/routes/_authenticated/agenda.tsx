@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type CSSProperties } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -60,6 +60,7 @@ function Agenda() {
   const [open, setOpen] = useState(!!nova);
 
   const qc = useQueryClient();
+  const navigate = useNavigate();
 
   const weekStart = useMemo(() => weekStartOf(anchor), [anchor]);
   const monthStart = useMemo(() => startOfMonth(anchor), [anchor]);
@@ -159,7 +160,10 @@ function Agenda() {
       qc.invalidateQueries({ queryKey: ["agenda-sessions"] });
       qc.invalidateQueries({ queryKey: ["upcoming-sessions"] });
       qc.invalidateQueries({ queryKey: ["financeiro-a-receber"] });
+      qc.invalidateQueries({ queryKey: ["onboarding"] });
       setOpen(false);
+      // Veio dos Primeiros passos (?nova): volta pro Início para seguir o roteiro.
+      if (nova) navigate({ to: "/app" });
     },
     onError: (e) => toast.error(extractErrorMessage(e) ?? "Erro"),
   });

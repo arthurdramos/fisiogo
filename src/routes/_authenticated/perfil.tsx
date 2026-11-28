@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,13 +26,29 @@ import { formatCPF } from "@/lib/format";
 import { extractErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
+type Passo = "avisos" | "agendamento";
+
 export const Route = createFileRoute("/_authenticated/perfil")({
   head: () => ({ meta: [{ title: "Perfil e Conta — FisioGO" }] }),
+  // ?passo=avisos|agendamento: veio dos Primeiros passos — rola até a seção,
+  // destaca o botão e, ao concluir, volta pro Início.
+  validateSearch: (search: Record<string, unknown>): { passo?: Passo } =>
+    search.passo === "avisos" || search.passo === "agendamento" ? { passo: search.passo } : {},
   component: Perfil,
 });
 
+const DESTAQUE_SECAO = "ring-2 ring-amber-400 ring-offset-2 ring-offset-background";
+const DESTAQUE_BOTAO = "bg-amber-500 text-white shadow-md hover:bg-amber-500/90";
+
+function DicaPrimeirosPassos({ children }: { children: string }) {
+  return (
+    <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{children}</p>
+  );
+}
+
 function Perfil() {
   const qc = useQueryClient();
+  const { passo } = Route.useSearch();
   const [form, setForm] = useState({
     nome: "",
     cpf: "",
@@ -59,6 +75,16 @@ function Perfil() {
       return data;
     },
   });
+
+  // Espera o formulário de cima carregar (senão a página "pula" depois da rolagem).
+  useEffect(() => {
+    if (!passo || !profile.isSuccess) return;
+    const t = setTimeout(() => {
+      document.getElementById(passo === "avisos" ? "notificacoes" : "agendamento-online")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [passo, profile.isSuccess]);
 
   useEffect(() => {
     if (profile.data && !loaded) {
@@ -171,16 +197,22 @@ function Perfil() {
         </Button>
       </form>
 
-      <div className="mt-6 rounded-xl border border-border bg-card p-5">
-        <NotificacoesSection />
+      <div
+        id="notificacoes"
+        className={"mt-6 scroll-mt-6 rounded-xl border border-border bg-card p-5 " + (passo === "avisos" ? DESTAQUE_SECAO : "")}
+      >
+        <NotificacoesSection destaque={passo === "avisos"} />
       </div>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-5">
         <CalendarioSection />
       </div>
 
-      <div className="mt-6 rounded-xl border border-border bg-card p-5">
-        <AgendamentoSection />
+      <div
+        id="agendamento-online"
+        className={"mt-6 scroll-mt-6 rounded-xl border border-border bg-card p-5 " + (passo === "agendamento" ? DESTAQUE_SECAO : "")}
+      >
+        <AgendamentoSection destaque={passo === "agendamento"} />
       </div>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-5">
@@ -282,7 +314,8 @@ function ContaSection() {
   );
 }
 
-function NotificacoesSection() {
+function NotificacoesSection({ destaque }: { destaque: boolean }) {
+  const navigate = useNavigate();
   const [status, setStatus] = useState<NotificationPermission | "unsupported" | "loading">("loading");
   const [busy, setBusy] = useState(false);
 
@@ -296,6 +329,7 @@ function NotificacoesSection() {
       await subscribeToPush();
       toast.success("Lembretes ativados neste navegador");
       setStatus("granted");
+      if (destaque) navigate({ to: "/app" });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erro ao ativar lembretes");
     } finally {
@@ -304,18 +338,22 @@ function NotificacoesSection() {
   };
 
   return (
-    <div id="notificacoes" className="scroll-mt-6">
+    <div>
+      {destaque && <DicaPrimeirosPassos>Primeiros passos: toque em "Ativar lembretes" e permita as notificações.</DicaPrimeirosPassos>}
       <h2 className="mb-1 font-serif font-semibold">Notificações</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Receba às 18h um aviso das sessões do dia seguinte, para lembrar os pacientes pelo WhatsApp, e um lembrete 1h
         após cada sessão perguntando se ela aconteceu.
       </p>
       {status === "unsupported" && (
-        <p className="text-sm text-muted-foreground">Este navegador não suporta notificações push.</p>
+        <p className="text-sm text-muted-foreground">
+          Este navegador não suporta notificações. No iPhone, instale o FisioGO na tela inicial (Compartilhar →
+          Adicionar à Tela de Início), abra por lá e ative aqui.
+        </p>
       )}
       {status === "granted" && <p className="text-sm text-emerald-600">Lembretes ativados neste navegador.</p>}
       {(status === "default" || status === "denied") && (
-        <Button type="button" onClick={ativar} disabled={busy}>
+        <Button type="button" onClick={ativar} disabled={busy} className={destaque ? DESTAQUE_BOTAO : ""}>
           {busy ? "Ativando..." : "Ativar lembretes"}
         </Button>
       )}
@@ -495,8 +533,9 @@ const DEFAULT_DIAS: Record<number, DayHours> = Object.fromEntries(
 
 // Página pública /agendar/<endereço> onde pacientes pedem horários. Cada
 // pedido chega na Agenda pra aceitar ou recusar.
-function AgendamentoSection() {
+function AgendamentoSection({ destaque }: { destaque: boolean }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [form, setForm] = useState<BookingForm | null>(null);
 
   const data = useQuery({
@@ -575,10 +614,13 @@ function AgendamentoSection() {
         .insert(dias.map(({ weekday }) => ({ user_id, weekday, inicio: f.dias[weekday].inicio, fim: f.dias[weekday].fim })));
       if (ins.error) throw ins.error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, f) => {
       toast.success("Agendamento online salvo");
       qc.invalidateQueries({ queryKey: ["booking-settings"] });
       qc.invalidateQueries({ queryKey: ["booking-slug"] });
+      qc.invalidateQueries({ queryKey: ["onboarding"] });
+      // O link fica com botão de copiar no próprio card dos Primeiros passos.
+      if (destaque && f.ativo) navigate({ to: "/app" });
     },
     onError: (e) => toast.error(extractErrorMessage(e) ?? "Erro ao salvar"),
   });
@@ -600,7 +642,12 @@ function AgendamentoSection() {
   };
 
   return (
-    <div id="agendamento-online" className="scroll-mt-6">
+    <div>
+      {destaque && (
+        <DicaPrimeirosPassos>
+          Primeiros passos: confira seus horários e toque no botão destacado, no fim desta seção.
+        </DicaPrimeirosPassos>
+      )}
       <h2 className="mb-1 font-serif font-semibold">Agendamento online</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Uma página com seus horários livres para os pacientes pedirem um horário. Cada pedido chega na Agenda para você
@@ -744,7 +791,7 @@ function AgendamentoSection() {
           </p>
         </div>
 
-        <Button type="submit" disabled={salvar.isPending}>
+        <Button type="submit" disabled={salvar.isPending} className={destaque ? DESTAQUE_BOTAO : ""}>
           {salvar.isPending ? "Salvando..." : saved ? "Salvar agendamento online" : "Criar minha página de agendamento"}
         </Button>
       </form>

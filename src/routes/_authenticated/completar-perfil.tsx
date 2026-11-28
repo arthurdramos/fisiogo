@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { formatCPF } from "@/lib/format";
 import { extractErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -78,7 +77,7 @@ function CompletarPerfil() {
       <div className="mb-8">
         <h1 className="font-serif text-3xl font-semibold">Complete seu cadastro</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Faltam alguns dados obrigatórios para liberar o acesso ao FisioGO.
+          Só falta seu nome para liberar o acesso ao FisioGO.
         </p>
       </div>
 
@@ -104,16 +103,6 @@ function CompletarPerfil() {
             value={form.nome}
             onChange={(e) => setForm({ ...form, nome: e.target.value })}
             required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="cpf">CPF</Label>
-          <Input
-            id="cpf"
-            value={form.cpf}
-            placeholder="000.000.000-00"
-            inputMode="numeric"
-            onChange={(e) => setForm({ ...form, cpf: formatCPF(e.target.value) })}
           />
         </div>
         <div className="flex items-start gap-2">
