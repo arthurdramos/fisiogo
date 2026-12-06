@@ -5,6 +5,7 @@ import { formatDateTime, startOfDay, addDays } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Calendar, Users, Plus } from "lucide-react";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
+import { ProfileRewardCard } from "@/components/profile-reward-card";
 
 export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({ meta: [{ title: "Início — FisioGO" }] }),
@@ -67,6 +68,7 @@ function Dashboard() {
       </div>
 
       <OnboardingChecklist />
+      <ProfileRewardCard />
 
       {!!toRegister.data?.length && (
         <div className="mb-8 rounded-xl border border-amber-200 bg-amber-50/60">

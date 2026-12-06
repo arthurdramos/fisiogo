@@ -6,6 +6,7 @@ import { sessaoAtual } from "@/lib/session-user";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/format";
 import { toast } from "sonner";
+import { CUPOM_PERFIL, perfilCompleto } from "@/lib/perfil-cupom";
 
 export const Route = createFileRoute("/_authenticated/assinatura")({
   head: () => ({ meta: [{ title: "Assinatura — FisioGO" }] }),
@@ -35,6 +36,23 @@ function Assinatura() {
     },
   });
 
+  // Quem completou o perfil ganhou 50% no 1º mês do plano mensal (src/lib/perfil-cupom.ts).
+  const profile = useQuery({
+    queryKey: ["professional-profile"],
+    queryFn: async () => {
+      const userRes = await sessaoAtual();
+      if (!userRes.user) throw new Error("Sem sessão");
+      const { data, error } = await supabase
+        .from("professional_profile")
+        .select("*")
+        .eq("user_id", userRes.user.id)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const comCupom = perfilCompleto(profile.data);
+
   // Cakto: link de checkout fixo (não dá pra criar um dinâmico via API para
   // cada usuário como fazemos no Mercado Pago) — a correlação com a conta é
   // feita pré-preenchendo o e-mail na URL, confirmada depois pelo webhook.
@@ -48,6 +66,7 @@ function Assinatura() {
         url.searchParams.set("email", email);
         url.searchParams.set("confirmEmail", email);
       }
+      if (plano === "mensal" && comCupom) url.searchParams.set("coupon", CUPOM_PERFIL);
       window.location.href = url.toString();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erro ao abrir o checkout");
@@ -113,6 +132,12 @@ function Assinatura() {
             {formatCurrency(29.9)}
             <span className="text-sm font-normal text-muted-foreground">/mês</span>
           </p>
+          {comCupom && !isActive && !cortesia && (
+            <p className="mt-2 rounded-md bg-teal-50 px-2.5 py-1.5 text-xs text-teal-800">
+              Com seu cupom <span className="font-mono font-semibold">{CUPOM_PERFIL}</span>, o 1º
+              mês sai por {formatCurrency(14.95)}. Ele já vai aplicado no pagamento.
+            </p>
+          )}
           <Button
             className="mt-6 w-full"
             onClick={() => goToCakto("mensal")}
