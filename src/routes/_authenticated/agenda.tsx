@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type CSSProperties } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sessaoAtual } from "@/lib/session-user";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -146,7 +147,7 @@ function Agenda() {
     // por paciente no mesmo horário (presença, pagamento e lembrete continuam
     // individuais). Um insert só, então ou entram todas ou nenhuma.
     mutationFn: async (v: NewSessionValues) => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user!.id;
       const scheduled_at = new Date(v.scheduled_at).toISOString();
       const { error } = await supabase.from("sessions").insert(
@@ -790,7 +791,7 @@ function NewSessionDialog({
   // de Pacientes. Ao salvar, o novo paciente já entra selecionado.
   const addPatient = useMutation({
     mutationFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user!.id;
       const { data, error } = await supabase
         .from("patients")

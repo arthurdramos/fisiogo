@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sessaoAtual } from "@/lib/session-user";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -145,7 +146,7 @@ function PatientDetail() {
 
   const scheduleSession = useMutation({
     mutationFn: async (values: { scheduled_at: string; duration_min: number }) => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user?.id;
       if (!user_id) throw new Error("Sem sessão");
       const { error } = await supabase.from("sessions").insert({
@@ -670,7 +671,7 @@ function SaldoSection({ patientId, aReceber }: { patientId: string; aReceber: Re
 
   const addPayment = useMutation({
     mutationFn: async (v: { valor: string; data: string; observacao: string }) => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user!.id;
       const { error } = await supabase.from("patient_payments").insert({
         patient_id: patientId,
@@ -882,7 +883,7 @@ function BillingSection({
   const profile = useQuery({
     queryKey: ["professional-profile"],
     queryFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) return null;
       const { data, error } = await supabase
         .from("professional_profile")
@@ -1129,7 +1130,7 @@ function ReportOptionsDialog({
 
   const generate = useMutation({
     mutationFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user?.id;
       if (!user_id) throw new Error("Sem sessão");
       if (sessions.length === 0) throw new Error("Nenhuma sessão selecionada");
@@ -1306,7 +1307,7 @@ function PlanSection({ patientId, plan }: { patientId: string; plan: any }) {
 
   const savePlan = useMutation({
     mutationFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user!.id;
       if (plan) {
         const { error } = await supabase.from("treatment_plans").update({ objetivos }).eq("id", plan.id);
@@ -1324,7 +1325,7 @@ function PlanSection({ patientId, plan }: { patientId: string; plan: any }) {
 
   const addExercise = useMutation({
     mutationFn: async (values: { nome: string; series_reps: string; observacao: string }) => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user!.id;
       let planId = plan?.id;
       if (!planId) {
@@ -1461,7 +1462,7 @@ function ContactsSection({
 
   const add = useMutation({
     mutationFn: async (v: { nome: string; relacao: string; telefone: string }) => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user!.id;
       const { error } = await supabase.from("patient_contacts").insert({
         patient_id: patientId,

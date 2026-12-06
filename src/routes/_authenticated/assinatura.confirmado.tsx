@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sessaoAtual } from "@/lib/session-user";
+import { limparAcessoCache } from "@/lib/access-cache";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2 } from "lucide-react";
 
@@ -28,7 +30,7 @@ function AssinaturaConfirmada() {
     queryKey: ["subscription-confirmado"],
     queryFn: async () => {
       pollCount.current += 1;
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) throw new Error("Sem sessão");
       const { data, error } = await supabase
         .from("subscriptions")
@@ -49,6 +51,10 @@ function AssinaturaConfirmada() {
   const sub = subscription.data;
   const confirmed = sub?.status === "ativo" || sub?.status === "cortesia";
   const timedOut = !confirmed && !subscription.isLoading && pollCount.current >= MAX_POLLS;
+  // Assinatura mudou de status: o guard precisa buscar de novo (src/lib/access-cache.ts).
+  useEffect(() => {
+    if (confirmed) limparAcessoCache();
+  }, [confirmed]);
   const planoLabel = sub?.plano === "anual" ? "Anual" : sub?.plano === "mensal" ? "Mensal" : null;
 
   return (
@@ -73,7 +79,14 @@ function AssinaturaConfirmada() {
             : "Isso leva só alguns segundos."}
       </p>
 
-      <Button size="lg" className="mt-8" onClick={() => navigate({ to: "/app" })}>
+      <Button
+        size="lg"
+        className="mt-8"
+        onClick={() => {
+          limparAcessoCache();
+          navigate({ to: "/app" });
+        }}
+      >
         Ir para o FisioGO
       </Button>
     </div>

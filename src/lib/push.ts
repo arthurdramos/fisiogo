@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { sessaoAtual } from "@/lib/session-user";
 
 const VAPID_PUBLIC_KEY = "BFBGVr2rZE80C2D1eQGuC48qiRWVqLtNTtB3GXLTGoVq8RqgOAAvaZ6bb6uENN7hctxrIqYMbySaaxqvkpimHJY";
 
@@ -37,7 +38,7 @@ export async function subscribeToPush() {
   });
 
   const json = subscription.toJSON();
-  const { data: userRes } = await supabase.auth.getUser();
+  const userRes = await sessaoAtual();
   if (!userRes.user) throw new Error("Sem sessão");
 
   const { error } = await supabase.from("push_subscriptions").upsert(

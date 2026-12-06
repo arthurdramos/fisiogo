@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sessaoAtual } from "@/lib/session-user";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,7 +65,7 @@ function Perfil() {
   const profile = useQuery({
     queryKey: ["professional-profile"],
     queryFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) throw new Error("Sem sessão");
       const { data, error } = await supabase
         .from("professional_profile")
@@ -104,7 +105,7 @@ function Perfil() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user?.id;
       if (!user_id) throw new Error("Sem sessão");
       const { error } = await supabase.from("professional_profile").upsert({
@@ -231,7 +232,7 @@ function ContaSection() {
   const conta = useQuery({
     queryKey: ["conta-assinatura"],
     queryFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) throw new Error("Sem sessão");
       const { data, error } = await supabase
         .from("subscriptions")
@@ -385,7 +386,7 @@ function CalendarioSection() {
 
   const criar = useMutation({
     mutationFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) throw new Error("Sem sessão");
       const { error } = await supabase.from("calendar_feeds").insert({ user_id: userRes.user.id });
       if (error) throw error;
@@ -396,7 +397,7 @@ function CalendarioSection() {
 
   const atualizar = useMutation({
     mutationFn: async (patch: { so_iniciais?: boolean; token?: string }) => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) throw new Error("Sem sessão");
       const { error } = await supabase.from("calendar_feeds").update(patch).eq("user_id", userRes.user.id);
       if (error) throw error;
@@ -591,7 +592,7 @@ function AgendamentoSection({ destaque }: { destaque: boolean }) {
           throw new Error(`Confira o horário de ${label}: o fim precisa ser depois do início.`);
         }
       }
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const user_id = userRes.user?.id;
       if (!user_id) throw new Error("Sem sessão");
 

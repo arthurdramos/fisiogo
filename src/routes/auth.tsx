@@ -139,8 +139,11 @@ function AuthPage() {
 
   const handleGoogle = async () => {
     marcarAceiteLgpd();
+    // Volta do Google direto pro /app (antes voltava pra landing, que
+    // mostrava um spinner e só então ia pro app). O guard de _authenticated
+    // espera o Supabase ler o token da URL antes de conferir a sessão.
     const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: window.location.origin,
+      redirect_uri: window.location.origin + "/app",
     });
     if (result.error) {
       toast.error("Erro no login com Google");

@@ -26,6 +26,15 @@ import { getMetaCookies, trackMetaEvent } from "@/lib/meta-pixel";
 import { getAttribution } from "@/lib/attribution";
 import { LGPD_ACEITE_KEY } from "@/lib/lgpd";
 import { emRecuperacao } from "@/lib/password-recovery";
+import {
+  gravarAcessoCache,
+  limparAcessoCache,
+  lerAcessoCache,
+  marcarPerfilVerificado,
+  perfilJaVerificado,
+  type AcessoSub,
+} from "@/lib/access-cache";
+import type { User } from "@supabase/supabase-js";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -35,101 +44,24 @@ export const Route = createFileRoute("/_authenticated")({
     </div>
   ),
   beforeLoad: async ({ location }) => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) throw redirect({ to: "/auth" });
+    // Sessão local (sem ida à internet): o Supabase já renova o token sozinho
+    // e, se a sessão morrer, dispara SIGNED_OUT e o __root revalida esta rota.
+    // Os dados continuam protegidos por RLS no servidor.
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) throw redirect({ to: "/auth" });
     // Entrou pelo link de "Esqueci minha senha": troca a senha primeiro.
     if (emRecuperacao()) throw redirect({ to: "/redefinir-senha" });
 
-    const fetchSub = () =>
-      supabase
-        .from("subscriptions")
-        .select("status, trial_ends_at")
-        .eq("user_id", data.user.id)
-        .maybeSingle()
-        .then((res) => res.data);
-
-    let sub = await fetchSub();
-
-    if (!sub) {
-      // Primeira vez que vemos esse usuário: garante a linha de trial via Edge Function
-      // (a função no banco é SECURITY DEFINER restrita a service_role, o cliente não
-      // pode chamá-la diretamente). Só paga esse custo uma vez por usuário.
-      //
-      // O eventId é gerado aqui e mandado junto pra Edge Function usar no
-      // mesmo evento StartTrial que ela manda pro lado do servidor (Meta
-      // Conversions API) — mesmo ID dos dois lados é o que permite a Meta
-      // deduplicar e não contar o início de trial em dobro.
-      const eventId = crypto.randomUUID();
-      const { data: ensureRes } = await supabase.functions.invoke("ensure-subscription", {
-        body: { eventId, ...getMetaCookies() },
-      });
-      // value/currency = preço do plano mensal (assinatura.tsx) — a Meta pede
-      // isso em eventos StartTrial pra estimar ROAS, mesmo sem cobrança ainda.
-      if (ensureRes?.created)
-        trackMetaEvent("StartTrial", eventId, { value: 29.9, currency: "BRL" });
-      sub = await fetchSub();
+    let sub = lerAcessoCache(user.id);
+    if (sub === undefined || !perfilJaVerificado(user.id)) {
+      sub = await carregarAcesso(user);
+      gravarAcessoCache(user.id, sub);
     }
 
-    const fetchProfile = () =>
-      supabase
-        .from("professional_profile")
-        .select("nome, crefito, telefone, lgpd_aceite_em")
-        .eq("user_id", data.user.id)
-        .maybeSingle()
-        .then((res) => res.data);
-
-    let profile = await fetchProfile();
-
-    if (!profile) {
-      // Mesma lógica: cria a linha em professional_profile com os dados
-      // (nome, crefito, telefone, aceite LGPD) informados no cadastro por
-      // email/senha (vêm de user_metadata). Quem entra via Google nunca
-      // passou por esse formulário, então a linha fica com os campos vazios
-      // — daí a checagem de perfil incompleto logo abaixo.
-      // Também grava de onde veio o cadastro (src/lib/attribution.ts).
-      await supabase.functions.invoke("ensure-professional-profile", {
-        body: { attribution: getAttribution() },
-      });
-      profile = await fetchProfile();
-    }
-
-    // Não existe mais tela obrigatória de "completar cadastro" (derrubava gente
-    // antes de ver o app). O que dá pra preencher sozinho é preenchido aqui:
-    // - nome: vem da conta Google (quem entra por email preenche no Perfil
-    //   quando quiser; o relatório de cobrança avisa se estiver faltando);
-    // - aceite LGPD: quem entra por email aceita no envio do cadastro (vem do
-    //   user_metadata); quem entra com Google viu o aviso "Ao continuar, você
-    //   aceita…" embaixo do botão, e o /auth marca isso no localStorage.
-    if (profile && (!profile.nome || !profile.lgpd_aceite_em)) {
-      const meta = data.user.user_metadata ?? {};
-      const nomeGoogle =
-        typeof meta.full_name === "string"
-          ? meta.full_name
-          : typeof meta.name === "string"
-            ? meta.name
-            : null;
-      let aceitouNoLogin = false;
-      try {
-        aceitouNoLogin = !!localStorage.getItem(LGPD_ACEITE_KEY);
-      } catch {
-        // localStorage indisponível (aba anônima etc.): segue sem marcar.
-      }
-      const patch: { nome?: string; lgpd_aceite_em?: string } = {};
-      if (!profile.nome && nomeGoogle?.trim()) patch.nome = nomeGoogle.trim();
-      if (!profile.lgpd_aceite_em && aceitouNoLogin)
-        patch.lgpd_aceite_em = new Date().toISOString();
-      if (Object.keys(patch).length > 0) {
-        const { error: patchErr } = await supabase
-          .from("professional_profile")
-          .update(patch)
-          .eq("user_id", data.user.id);
-        if (!patchErr) profile = { ...profile, ...patch };
-      }
-    }
-
-    // Evita loop de redirecionamento: nem a tela de assinatura exige assinatura ativa, nem a de
-    // completar cadastro exige assinatura ativa (senão alguém com perfil incompleto E assinatura
-    // inativa fica preso indo de um lado pro outro — foi exatamente esse o bug reportado).
+    // Evita loop de redirecionamento: a tela de assinatura não exige assinatura ativa.
     // /assinatura/confirmado também é isenta: é pra onde a Cakto/Mercado Pago redirecionam
     // assim que o pagamento é aprovado, e o webhook que ativa a assinatura é assíncrono — pode
     // não ter processado ainda no instante em que o navegador chega aqui.
@@ -139,18 +71,109 @@ export const Route = createFileRoute("/_authenticated")({
       location.pathname === "/completar-perfil" ||
       location.pathname === "/admin"
     ) {
-      return { user: data.user };
+      return { user };
     }
 
+    // Fim do teste comparado com a hora atual em toda navegação (não depende do cache).
     const trialActive = !!sub && sub.status === "trial" && new Date(sub.trial_ends_at) > new Date();
     const isActive = sub?.status === "ativo" || sub?.status === "cortesia" || trialActive;
 
     if (!isActive) throw redirect({ to: "/assinatura" });
 
-    return { user: data.user };
+    return { user };
   },
   component: AuthedLayout,
 });
+
+// Busca assinatura e perfil em paralelo; no primeiro acesso cria os dois
+// (também em paralelo) via Edge Functions. Também completa o perfil com o que
+// dá pra preencher sozinho (nome do Google, aceite LGPD).
+async function carregarAcesso(user: User): Promise<AcessoSub> {
+  const fetchSub = () =>
+    supabase
+      .from("subscriptions")
+      .select("status, trial_ends_at")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then((res) => res.data);
+  const fetchProfile = () =>
+    supabase
+      .from("professional_profile")
+      .select("nome, lgpd_aceite_em")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then((res) => res.data);
+
+  let [sub, profile] = await Promise.all([fetchSub(), fetchProfile()]);
+
+  const criar: Promise<unknown>[] = [];
+  if (!sub) {
+    // Primeira vez que vemos esse usuário: garante a linha de trial via Edge Function
+    // (a função no banco é SECURITY DEFINER restrita a service_role, o cliente não
+    // pode chamá-la diretamente). Só paga esse custo uma vez por usuário.
+    //
+    // O eventId é gerado aqui e mandado junto pra Edge Function usar no
+    // mesmo evento StartTrial que ela manda pro lado do servidor (Meta
+    // Conversions API) — mesmo ID dos dois lados é o que permite a Meta
+    // deduplicar e não contar o início de trial em dobro.
+    const eventId = crypto.randomUUID();
+    criar.push(
+      supabase.functions
+        .invoke("ensure-subscription", { body: { eventId, ...getMetaCookies() } })
+        .then(async ({ data: ensureRes }) => {
+          // value/currency = preço do plano mensal (assinatura.tsx) — a Meta pede
+          // isso em eventos StartTrial pra estimar ROAS, mesmo sem cobrança ainda.
+          if (ensureRes?.created)
+            trackMetaEvent("StartTrial", eventId, { value: 29.9, currency: "BRL" });
+          sub = await fetchSub();
+        }),
+    );
+  }
+  if (!profile) {
+    // Cria a linha em professional_profile com o que veio do cadastro por
+    // email (user_metadata) e grava de onde veio o cadastro (src/lib/attribution.ts).
+    criar.push(
+      supabase.functions
+        .invoke("ensure-professional-profile", { body: { attribution: getAttribution() } })
+        .then(async () => {
+          profile = await fetchProfile();
+        }),
+    );
+  }
+  await Promise.all(criar);
+
+  // Não existe tela obrigatória de "completar cadastro" (derrubava gente
+  // antes de ver o app). O que dá pra preencher sozinho é preenchido aqui:
+  // - nome: vem da conta Google (quem entra por email preenche no Perfil
+  //   quando quiser; o relatório de cobrança avisa se estiver faltando);
+  // - aceite LGPD: quem entra por email aceita no envio do cadastro (vem do
+  //   user_metadata); quem entra com Google viu o aviso "Ao continuar, você
+  //   aceita…" embaixo do botão, e o /auth marca isso no localStorage.
+  if (profile && (!profile.nome || !profile.lgpd_aceite_em)) {
+    const meta = user.user_metadata ?? {};
+    const nomeGoogle =
+      typeof meta.full_name === "string"
+        ? meta.full_name
+        : typeof meta.name === "string"
+          ? meta.name
+          : null;
+    let aceitouNoLogin = false;
+    try {
+      aceitouNoLogin = !!localStorage.getItem(LGPD_ACEITE_KEY);
+    } catch {
+      // localStorage indisponível (aba anônima etc.): segue sem marcar.
+    }
+    const patch: { nome?: string; lgpd_aceite_em?: string } = {};
+    if (!profile.nome && nomeGoogle?.trim()) patch.nome = nomeGoogle.trim();
+    if (!profile.lgpd_aceite_em && aceitouNoLogin) patch.lgpd_aceite_em = new Date().toISOString();
+    if (Object.keys(patch).length > 0) {
+      await supabase.from("professional_profile").update(patch).eq("user_id", user.id);
+    }
+  }
+  if (profile) marcarPerfilVerificado(user.id);
+
+  return sub;
+}
 
 const nav = [
   { to: "/app", label: "Início", icon: LayoutDashboard },
@@ -184,6 +207,7 @@ function AuthedLayout() {
   }, []);
 
   const signOut = async () => {
+    limparAcessoCache();
     await queryClient.cancelQueries();
     queryClient.clear();
     await supabase.auth.signOut();

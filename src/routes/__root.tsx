@@ -16,6 +16,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { captureAttribution } from "../lib/attribution";
 import { marcarRecuperacao } from "../lib/password-recovery";
+import { limparAcessoCache } from "../lib/access-cache";
 
 function NotFoundComponent() {
   return (
@@ -199,7 +200,8 @@ function RootComponent() {
   }, []);
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    let usuarioAtual: string | null = null;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       // Link de "Esqueci minha senha": garante que a pessoa troque a senha
       // antes de entrar, mesmo se o link tiver caído em outra página.
       if (event === "PASSWORD_RECOVERY") {
@@ -208,9 +210,32 @@ function RootComponent() {
           router.navigate({ to: "/redefinir-senha" });
         return;
       }
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      router.invalidate();
-      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+      const userId = session?.user.id ?? null;
+      if (event === "INITIAL_SESSION") {
+        usuarioAtual = userId;
+        return;
+      }
+      if (event === "SIGNED_IN") {
+        // O Supabase também dispara SIGNED_IN ao renovar a sessão e quando o
+        // app volta do segundo plano no celular — com o mesmo usuário, não há
+        // nada a recarregar (antes isso refazia o guard e todas as consultas).
+        // Num login novo, quem fez o login já navega pro app. Só troca de
+        // conta sem sair (raro) precisa limpar e revalidar tudo.
+        const anterior = usuarioAtual;
+        usuarioAtual = userId;
+        if (!anterior || anterior === userId) return;
+        limparAcessoCache();
+        router.invalidate();
+        queryClient.invalidateQueries();
+        return;
+      }
+      if (event === "SIGNED_OUT") {
+        usuarioAtual = null;
+        limparAcessoCache();
+        router.invalidate();
+        return;
+      }
+      if (event === "USER_UPDATED") queryClient.invalidateQueries();
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient, router]);

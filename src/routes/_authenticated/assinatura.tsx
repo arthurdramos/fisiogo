@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sessaoAtual } from "@/lib/session-user";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/format";
 import { toast } from "sonner";
@@ -22,7 +23,7 @@ function Assinatura() {
   const subscription = useQuery({
     queryKey: ["subscription"],
     queryFn: async () => {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       if (!userRes.user) throw new Error("Sem sessão");
       const { data, error } = await supabase
         .from("subscriptions")
@@ -40,7 +41,7 @@ function Assinatura() {
   const goToCakto = async (plano: "mensal" | "anual") => {
     setLoadingPlan(plano);
     try {
-      const { data: userRes } = await supabase.auth.getUser();
+      const userRes = await sessaoAtual();
       const email = userRes.user?.email;
       const url = new URL(CAKTO_CHECKOUT_URL[plano]);
       if (email) {
