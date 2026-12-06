@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar, Users, Plus } from "lucide-react";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
 import { ProfileRewardCard } from "@/components/profile-reward-card";
+import { WelcomeTour } from "@/components/welcome-tour";
 
 export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({ meta: [{ title: "Início — FisioGO" }] }),
@@ -67,6 +68,7 @@ function Dashboard() {
         </div>
       </div>
 
+      <WelcomeTour />
       <OnboardingChecklist />
       <ProfileRewardCard />
 
