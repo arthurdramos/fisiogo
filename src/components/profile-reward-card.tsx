@@ -93,10 +93,11 @@ export function ProfileRewardCard() {
         <div className="flex items-start gap-3">
           <Gift className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
           <div>
-            <p className="font-medium">Seu cupom de 50% no 1º mês está liberado</p>
+            <p className="font-medium">Seu cupom de 50% de desconto no 1º mês está liberado</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Cupom <span className="font-mono font-semibold text-foreground">{CUPOM_PERFIL}</span>{" "}
-              no plano mensal: o primeiro mês sai por R$ 14,95. Use quando quiser assinar.
+              Use o cupom “
+              <span className="font-mono font-semibold text-foreground">{CUPOM_PERFIL}</span>” no
+              plano mensal: o primeiro mês sai por R$ 14,95. Use quando quiser assinar.
             </p>
           </div>
         </div>
@@ -118,7 +119,7 @@ export function ProfileRewardCard() {
       <div className="flex items-start gap-3">
         <Gift className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
         <div>
-          <p className="font-medium">Complete seu perfil e ganhe 50% no 1º mês</p>
+          <p className="font-medium">Complete seu perfil e ganhe 50% de desconto no 1º mês</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             Leva 30 segundos. Seu nome também passa a sair nos relatórios de cobrança.
           </p>
