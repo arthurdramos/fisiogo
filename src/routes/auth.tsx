@@ -3,13 +3,13 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Mail } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { toast } from "sonner";
 import { getAttribution } from "@/lib/attribution";
 import { loadClarity } from "@/lib/clarity";
+import { marcarAceiteLgpd } from "@/lib/lgpd";
 import { installSteps } from "@/lib/pwa-install-steps";
 import { PwaHomeScreenMockup } from "@/components/pwa-home-screen-mockup";
 
@@ -57,10 +57,10 @@ function AuthPage() {
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [lgpdAceite, setLgpdAceite] = useState(false);
   const [loading, setLoading] = useState(false);
   const [awaitingConfirmation, setAwaitingConfirmation] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [esqueci, setEsqueci] = useState(false);
   const [installPlatform, setInstallPlatform] = useState(installSteps[0].platform);
 
   useEffect(() => {
@@ -96,20 +96,15 @@ function AuthPage() {
     setLoading(true);
     try {
       if (mode === "signup") {
-        if (!lgpdAceite) {
-          toast.error("É preciso aceitar os termos e a política de privacidade (LGPD).");
-          setLoading(false);
-          return;
-        }
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
             emailRedirectTo: window.location.origin + "/app",
             data: {
-              // Nome não é mais pedido no cadastro (menos fricção) — é
-              // coletado depois, em completar-perfil.tsx.
+              // Nome não é pedido (menos fricção): fica opcional, no Perfil.
               nome: "",
+              // Aceite pela frase "Ao criar sua conta, você aceita…" acima do botão.
               lgpd_aceite: true,
               // Cópia da origem caso o email seja confirmado em outro aparelho.
               attribution: getAttribution(),
@@ -143,6 +138,7 @@ function AuthPage() {
   };
 
   const handleGoogle = async () => {
+    marcarAceiteLgpd();
     const result = await lovable.auth.signInWithOAuth("google", {
       redirect_uri: window.location.origin,
     });
@@ -162,7 +158,9 @@ function AuthPage() {
         </Link>
 
         <div className="rounded-2xl border border-border bg-card p-8 shadow-sm">
-          {awaitingConfirmation ? (
+          {esqueci ? (
+            <EsqueciSenha emailInicial={email} onVoltar={() => setEsqueci(false)} />
+          ) : awaitingConfirmation ? (
             <div className="text-center">
               <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-primary">
                 <Mail className="h-6 w-6" />
@@ -230,6 +228,7 @@ function AuthPage() {
                 </svg>
                 Continuar com Google
               </Button>
+              <AvisoTermos acao="continuar com Google" />
 
               <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
                 <div className="h-px flex-1 bg-border" />
@@ -250,7 +249,18 @@ function AuthPage() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="password">Senha</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Senha</Label>
+                    {mode === "signin" && (
+                      <button
+                        type="button"
+                        onClick={() => setEsqueci(true)}
+                        className="text-xs font-medium text-app-blue-600 hover:underline"
+                      >
+                        Esqueci minha senha
+                      </button>
+                    )}
+                  </div>
                   <Input
                     id="password"
                     type="password"
@@ -261,46 +271,10 @@ function AuthPage() {
                   />
                 </div>
 
-                {mode === "signup" && (
-                  <>
-                    <div className="flex items-start gap-2">
-                      <Checkbox
-                        id="lgpd"
-                        checked={lgpdAceite}
-                        onCheckedChange={(checked) => setLgpdAceite(checked === true)}
-                        className="mt-0.5"
-                      />
-                      <Label
-                        htmlFor="lgpd"
-                        className="text-sm font-normal leading-snug text-muted-foreground"
-                      >
-                        Li e aceito os{" "}
-                        <a
-                          href="/termos"
-                          target="_blank"
-                          rel="noopener"
-                          className="text-primary underline underline-offset-2"
-                        >
-                          termos de uso
-                        </a>{" "}
-                        e a{" "}
-                        <a
-                          href="/privacidade"
-                          target="_blank"
-                          rel="noopener"
-                          className="text-primary underline underline-offset-2"
-                        >
-                          política de privacidade
-                        </a>
-                        , e concordo com o tratamento dos meus dados conforme a LGPD.
-                      </Label>
-                    </div>
-                  </>
-                )}
-
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? "Aguarde..." : mode === "signin" ? "Entrar" : "Criar conta"}
                 </Button>
+                {mode === "signup" && <AvisoTermos acao="criar sua conta" />}
               </form>
 
               {mode === "signup" && (
@@ -372,5 +346,125 @@ function AuthPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Aceite dos termos sem caixinha pra marcar (um passo a menos no cadastro):
+// a frase fica junto do botão e clicar nele é o aceite.
+function AvisoTermos({ acao }: { acao: string }) {
+  const link = "text-primary underline underline-offset-2";
+  return (
+    <p className="mt-2 text-center text-xs leading-snug text-muted-foreground">
+      Ao {acao}, você aceita os{" "}
+      <a href="/termos" target="_blank" rel="noopener" className={link}>
+        termos de uso
+      </a>{" "}
+      e a{" "}
+      <a href="/privacidade" target="_blank" rel="noopener" className={link}>
+        política de privacidade
+      </a>{" "}
+      (LGPD).
+    </p>
+  );
+}
+
+// "Esqueci minha senha": manda o link de redefinição (template "recovery" em
+// src/lib/email-templates) que abre /redefinir-senha. A mensagem de sucesso
+// não diz se o email tem conta, pra não revelar quem é cliente.
+function EsqueciSenha({ emailInicial, onVoltar }: { emailInicial: string; onVoltar: () => void }) {
+  const [email, setEmail] = useState(emailInicial);
+  const [enviando, setEnviando] = useState(false);
+  const [enviadoPara, setEnviadoPara] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const enviar = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const alvo = email.trim();
+    if (!alvo) return;
+    setEnviando(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(alvo, {
+      redirectTo: window.location.origin + "/redefinir-senha",
+    });
+    setEnviando(false);
+    if (error) {
+      toast.error(translateAuthError(error.message));
+      return;
+    }
+    setEnviadoPara(alvo);
+    setCooldown(60);
+  };
+
+  if (enviadoPara) {
+    return (
+      <div className="text-center">
+        <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-primary">
+          <Mail className="h-6 w-6" />
+        </div>
+        <h1 className="mt-4 font-serif text-2xl font-semibold">Confira seu email</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Se existir uma conta com{" "}
+          <span className="font-medium text-foreground">{enviadoPara}</span>, enviamos um link para
+          criar uma nova senha.
+        </p>
+        <p className="mt-4 text-xs text-muted-foreground">
+          Não chegou? Confira a caixa de spam ou peça de novo. Se você criou a conta com o Google, é
+          só entrar pelo botão “Continuar com Google”.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3 w-full"
+          onClick={() => enviar()}
+          disabled={cooldown > 0 || enviando}
+        >
+          {cooldown > 0 ? `Reenviar em ${cooldown}s` : "Reenviar link"}
+        </Button>
+        <button
+          type="button"
+          onClick={onVoltar}
+          className="mt-4 text-sm font-medium text-app-blue-600 hover:underline"
+        >
+          Voltar para entrar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <h1 className="font-serif text-2xl font-semibold">Esqueceu sua senha?</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Informe o email da sua conta e enviamos um link para você criar uma nova.
+      </p>
+      <form onSubmit={enviar} className="mt-6 space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="email-recuperacao">Email</Label>
+          <Input
+            id="email-recuperacao"
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="voce@fisio.com"
+          />
+        </div>
+        <Button type="submit" className="w-full" disabled={enviando}>
+          {enviando ? "Enviando..." : "Enviar link"}
+        </Button>
+      </form>
+      <button
+        type="button"
+        onClick={onVoltar}
+        className="mt-4 w-full text-center text-sm font-medium text-app-blue-600 hover:underline"
+      >
+        Voltar para entrar
+      </button>
+    </>
   );
 }

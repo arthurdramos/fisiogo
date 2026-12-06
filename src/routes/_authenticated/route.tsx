@@ -24,6 +24,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useQueryClient } from "@tanstack/react-query";
 import { getMetaCookies, trackMetaEvent } from "@/lib/meta-pixel";
 import { getAttribution } from "@/lib/attribution";
+import { LGPD_ACEITE_KEY } from "@/lib/lgpd";
+import { emRecuperacao } from "@/lib/password-recovery";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -35,6 +37,8 @@ export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ location }) => {
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) throw redirect({ to: "/auth" });
+    // Entrou pelo link de "Esqueci minha senha": troca a senha primeiro.
+    if (emRecuperacao()) throw redirect({ to: "/redefinir-senha" });
 
     const fetchSub = () =>
       supabase
@@ -89,11 +93,38 @@ export const Route = createFileRoute("/_authenticated")({
       profile = await fetchProfile();
     }
 
-    const profileComplete = !!profile?.nome && !!profile?.lgpd_aceite_em;
-
-    // Evita loop de redirecionamento: a própria tela de completar cadastro não exige perfil completo.
-    if (!profileComplete && location.pathname !== "/completar-perfil") {
-      throw redirect({ to: "/completar-perfil" });
+    // Não existe mais tela obrigatória de "completar cadastro" (derrubava gente
+    // antes de ver o app). O que dá pra preencher sozinho é preenchido aqui:
+    // - nome: vem da conta Google (quem entra por email preenche no Perfil
+    //   quando quiser; o relatório de cobrança avisa se estiver faltando);
+    // - aceite LGPD: quem entra por email aceita no envio do cadastro (vem do
+    //   user_metadata); quem entra com Google viu o aviso "Ao continuar, você
+    //   aceita…" embaixo do botão, e o /auth marca isso no localStorage.
+    if (profile && (!profile.nome || !profile.lgpd_aceite_em)) {
+      const meta = data.user.user_metadata ?? {};
+      const nomeGoogle =
+        typeof meta.full_name === "string"
+          ? meta.full_name
+          : typeof meta.name === "string"
+            ? meta.name
+            : null;
+      let aceitouNoLogin = false;
+      try {
+        aceitouNoLogin = !!localStorage.getItem(LGPD_ACEITE_KEY);
+      } catch {
+        // localStorage indisponível (aba anônima etc.): segue sem marcar.
+      }
+      const patch: { nome?: string; lgpd_aceite_em?: string } = {};
+      if (!profile.nome && nomeGoogle?.trim()) patch.nome = nomeGoogle.trim();
+      if (!profile.lgpd_aceite_em && aceitouNoLogin)
+        patch.lgpd_aceite_em = new Date().toISOString();
+      if (Object.keys(patch).length > 0) {
+        const { error: patchErr } = await supabase
+          .from("professional_profile")
+          .update(patch)
+          .eq("user_id", data.user.id);
+        if (!patchErr) profile = { ...profile, ...patch };
+      }
     }
 
     // Evita loop de redirecionamento: nem a tela de assinatura exige assinatura ativa, nem a de
@@ -108,7 +139,7 @@ export const Route = createFileRoute("/_authenticated")({
       location.pathname === "/completar-perfil" ||
       location.pathname === "/admin"
     ) {
-      return { user: data.user, profileComplete };
+      return { user: data.user };
     }
 
     const trialActive = !!sub && sub.status === "trial" && new Date(sub.trial_ends_at) > new Date();
@@ -116,7 +147,7 @@ export const Route = createFileRoute("/_authenticated")({
 
     if (!isActive) throw redirect({ to: "/assinatura" });
 
-    return { user: data.user, profileComplete };
+    return { user: data.user };
   },
   component: AuthedLayout,
 });
@@ -135,7 +166,6 @@ function AuthedLayout() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { profileComplete } = Route.useRouteContext();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // A classe .app-theme (paleta navy/teal da reforma visual) precisa estar no
@@ -169,30 +199,24 @@ function AuthedLayout() {
           </div>
         </div>
         <nav className="flex-1 space-y-1 p-3">
-          {!profileComplete ? (
-            <p className="px-3 py-2 text-xs text-sidebar-foreground/60">
-              Complete seu cadastro para liberar o menu.
-            </p>
-          ) : (
-            nav.map(({ to, label, icon: Icon }) => {
-              const active = pathname === to || (to !== "/app" && pathname.startsWith(to));
-              return (
-                <Link
-                  key={to}
-                  to={to}
-                  className={
-                    "flex items-center gap-3 rounded-md border-l-[3px] py-2 pr-3 text-sm transition-colors " +
-                    (active
-                      ? "border-l-sidebar-primary bg-sidebar-accent pl-[9px] font-medium text-sidebar-foreground"
-                      : "border-l-transparent pl-[9px] text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground")
-                  }
-                >
-                  <Icon className="h-4 w-4" />
-                  {label}
-                </Link>
-              );
-            })
-          )}
+          {nav.map(({ to, label, icon: Icon }) => {
+            const active = pathname === to || (to !== "/app" && pathname.startsWith(to));
+            return (
+              <Link
+                key={to}
+                to={to}
+                className={
+                  "flex items-center gap-3 rounded-md border-l-[3px] py-2 pr-3 text-sm transition-colors " +
+                  (active
+                    ? "border-l-sidebar-primary bg-sidebar-accent pl-[9px] font-medium text-sidebar-foreground"
+                    : "border-l-transparent pl-[9px] text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground")
+                }
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+              </Link>
+            );
+          })}
         </nav>
         <div className="border-t border-sidebar-border p-3">
           <Button
@@ -213,12 +237,10 @@ function AuthedLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b border-border px-4 md:hidden">
           <div className="flex items-center gap-2">
-            {profileComplete && (
-              <Button variant="ghost" size="icon" onClick={() => setMobileNavOpen(true)}>
-                <Menu className="h-5 w-5" />
-                <span className="sr-only">Abrir menu</span>
-              </Button>
-            )}
+            <Button variant="ghost" size="icon" onClick={() => setMobileNavOpen(true)}>
+              <Menu className="h-5 w-5" />
+              <span className="sr-only">Abrir menu</span>
+            </Button>
             <img src="/logo-fisiogo-transparente.png" alt="FisioGO" className="h-10 w-auto" />
           </div>
           <Button variant="ghost" size="sm" onClick={signOut}>
@@ -226,51 +248,49 @@ function AuthedLayout() {
           </Button>
         </header>
 
-        {profileComplete && (
-          <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-            <SheetContent side="left" className="flex w-72 flex-col p-0">
-              <SheetHeader className="border-b border-border px-5 py-4 text-left">
-                <SheetTitle className="flex items-center">
-                  <img src="/logo-fisiogo-transparente.png" alt="FisioGO" className="h-10 w-auto" />
-                </SheetTitle>
-              </SheetHeader>
-              <nav className="flex-1 space-y-1 p-3">
-                {nav.map(({ to, label, icon: Icon }) => {
-                  const active = pathname === to || (to !== "/app" && pathname.startsWith(to));
-                  return (
-                    <Link
-                      key={to}
-                      to={to}
-                      onClick={() => setMobileNavOpen(false)}
-                      className={
-                        "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors " +
-                        (active
-                          ? "bg-accent text-accent-foreground font-medium"
-                          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")
-                      }
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                    </Link>
-                  );
-                })}
-              </nav>
-              <div className="border-t border-border p-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="w-full justify-start"
-                  onClick={() => {
-                    setMobileNavOpen(false);
-                    signOut();
-                  }}
-                >
-                  <LogOut className="mr-2 h-4 w-4" /> Sair
-                </Button>
-              </div>
-            </SheetContent>
-          </Sheet>
-        )}
+        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+          <SheetContent side="left" className="flex w-72 flex-col p-0">
+            <SheetHeader className="border-b border-border px-5 py-4 text-left">
+              <SheetTitle className="flex items-center">
+                <img src="/logo-fisiogo-transparente.png" alt="FisioGO" className="h-10 w-auto" />
+              </SheetTitle>
+            </SheetHeader>
+            <nav className="flex-1 space-y-1 p-3">
+              {nav.map(({ to, label, icon: Icon }) => {
+                const active = pathname === to || (to !== "/app" && pathname.startsWith(to));
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    onClick={() => setMobileNavOpen(false)}
+                    className={
+                      "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors " +
+                      (active
+                        ? "bg-accent text-accent-foreground font-medium"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")
+                    }
+                  >
+                    <Icon className="h-4 w-4" />
+                    {label}
+                  </Link>
+                );
+              })}
+            </nav>
+            <div className="border-t border-border p-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  signOut();
+                }}
+              >
+                <LogOut className="mr-2 h-4 w-4" /> Sair
+              </Button>
+            </div>
+          </SheetContent>
+        </Sheet>
         <main className="flex-1 overflow-y-auto overflow-x-hidden">
           <Outlet />
         </main>

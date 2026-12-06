@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { captureAttribution } from "../lib/attribution";
+import { marcarRecuperacao } from "../lib/password-recovery";
 
 function NotFoundComponent() {
   return (
@@ -199,6 +200,14 @@ function RootComponent() {
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
+      // Link de "Esqueci minha senha": garante que a pessoa troque a senha
+      // antes de entrar, mesmo se o link tiver caído em outra página.
+      if (event === "PASSWORD_RECOVERY") {
+        marcarRecuperacao();
+        if (router.state.location.pathname !== "/redefinir-senha")
+          router.navigate({ to: "/redefinir-senha" });
+        return;
+      }
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();

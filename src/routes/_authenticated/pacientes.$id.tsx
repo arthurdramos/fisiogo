@@ -1217,6 +1217,17 @@ function ReportOptionsDialog({
         <DialogTitle>Configurar fechamento</DialogTitle>
       </DialogHeader>
       <div className="space-y-5">
+        {!profile?.nome?.trim() && (
+          // Nome do profissional deixou de ser obrigatório no cadastro; é aqui
+          // que ele faz falta (assinatura no rodapé do relatório).
+          <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            Seu nome ainda não aparece no relatório.{" "}
+            <Link to="/perfil" className="font-medium underline underline-offset-2">
+              Adicione no Perfil
+            </Link>{" "}
+            para ele sair assinado.
+          </p>
+        )}
         {RESUMO_FIELDS.map((f) => {
           const state = fields[f.key];
           return (
