@@ -310,11 +310,13 @@ export type Database = {
       patients: {
         Row: {
           ap_historico: string | null
+          cidade: string | null
           cpf: string | null
           created_at: string
           custo_sessao: number | null
           data_nascimento: string | null
           email: string | null
+          endereco: string | null
           id: string
           nome: string
           observacoes: string | null
@@ -330,11 +332,13 @@ export type Database = {
         }
         Insert: {
           ap_historico?: string | null
+          cidade?: string | null
           cpf?: string | null
           created_at?: string
           custo_sessao?: number | null
           data_nascimento?: string | null
           email?: string | null
+          endereco?: string | null
           id?: string
           nome: string
           observacoes?: string | null
@@ -350,11 +354,13 @@ export type Database = {
         }
         Update: {
           ap_historico?: string | null
+          cidade?: string | null
           cpf?: string | null
           created_at?: string
           custo_sessao?: number | null
           data_nascimento?: string | null
           email?: string | null
+          endereco?: string | null
           id?: string
           nome?: string
           observacoes?: string | null
@@ -456,6 +462,53 @@ export type Database = {
           token?: string
         }
         Relationships: []
+      }
+      recibos: {
+        Row: {
+          created_at: string
+          id: string
+          pagador_cpf: string | null
+          pagador_nome: string | null
+          patient_id: string
+          pdf_path: string
+          periodo: string
+          session_ids: string[]
+          total: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          pagador_cpf?: string | null
+          pagador_nome?: string | null
+          patient_id: string
+          pdf_path: string
+          periodo: string
+          session_ids: string[]
+          total: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          pagador_cpf?: string | null
+          pagador_nome?: string | null
+          patient_id?: string
+          pdf_path?: string
+          periodo?: string
+          session_ids?: string[]
+          total?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recibos_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       sessions: {
         Row: {

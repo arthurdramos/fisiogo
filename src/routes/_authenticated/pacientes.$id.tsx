@@ -21,6 +21,7 @@ import { addMonths, calcAge, formatCPF, formatCurrency, formatDate, formatDateTi
 import { calcularSaldo, markSessionRealizada, sessionColorClass, sessionStatusLabel } from "@/lib/session-status";
 import { downloadBlob, generateBillingReportPdf, shareOrDownloadBlob } from "@/lib/billing-report";
 import { EvolucaoEditor, EvolucaoTexto } from "@/components/evolucao-editor";
+import { ReciboSection } from "@/components/recibo-section";
 import { splitReceivable, type ReceivableSplit } from "@/lib/receivable";
 import { extractErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -118,6 +119,8 @@ function PatientDetail() {
       custo_sessao: string;
       ap_historico: string;
       queixa_principal: string;
+      endereco: string;
+      cidade: string;
     }) => {
       const { error } = await supabase
         .from("patients")
@@ -132,6 +135,8 @@ function PatientDetail() {
           custo_sessao: values.custo_sessao ? Number(values.custo_sessao) : null,
           ap_historico: values.ap_historico || null,
           queixa_principal: values.queixa_principal || null,
+          endereco: values.endereco.trim() || null,
+          cidade: values.cidade.trim() || null,
         })
         .eq("id", id);
       if (error) throw error;
@@ -265,6 +270,14 @@ function PatientDetail() {
 
         <TabsContent value="cobranca" className="mt-4">
           <BillingSection patientId={id} patient={p} plan={plan.data ?? null} sessions={sessions.data ?? []} />
+          <div className="mt-6">
+            <ReciboSection
+              patientId={id}
+              patient={p}
+              objetivos={plan.data?.objetivos ?? null}
+              sessions={sessions.data ?? []}
+            />
+          </div>
         </TabsContent>
 
         <TabsContent value="plano" className="mt-4">
@@ -295,6 +308,8 @@ function PatientEditDialog({
     custo_sessao: number | null;
     ap_historico: string | null;
     queixa_principal: string | null;
+    endereco: string | null;
+    cidade: string | null;
   };
   onSubmit: (v: {
     nome: string;
@@ -307,6 +322,8 @@ function PatientEditDialog({
     custo_sessao: string;
     ap_historico: string;
     queixa_principal: string;
+    endereco: string;
+    cidade: string;
   }) => void;
   loading: boolean;
 }) {
@@ -321,6 +338,8 @@ function PatientEditDialog({
     custo_sessao: patient.custo_sessao != null ? String(patient.custo_sessao) : "",
     ap_historico: patient.ap_historico ?? "",
     queixa_principal: patient.queixa_principal ?? "",
+    endereco: patient.endereco ?? "",
+    cidade: patient.cidade ?? "",
   });
   return (
     <DialogContent>
@@ -361,6 +380,24 @@ function PatientEditDialog({
         <div className="space-y-2">
           <Label>Email</Label>
           <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+          <div className="space-y-2">
+            <Label>Endereço do atendimento</Label>
+            <Input
+              value={form.endereco}
+              placeholder="Rua, número, bairro, CEP"
+              onChange={(e) => setForm({ ...form, endereco: e.target.value })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Cidade</Label>
+            <Input
+              value={form.cidade}
+              placeholder="São Paulo, SP"
+              onChange={(e) => setForm({ ...form, cidade: e.target.value })}
+            />
+          </div>
         </div>
         <div className="space-y-2">
           <Label>AP / Histórico</Label>
