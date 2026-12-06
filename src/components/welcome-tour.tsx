@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouteContext } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Bell, CalendarCheck, CalendarDays, FileText, Wallet, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-// Boas-vindas em tela cheia no primeiro acesso: 4 cards curtos com as
+// Boas-vindas em tela cheia no primeiro acesso: 5 cards curtos com as
 // vantagens do app, antes do Início com os Primeiros passos. Aparece uma vez
-// por usuário (localStorage) e só para contas novas — quem já usava o app
-// antes desta tela não a vê.
+// por usuário (localStorage) para quem ainda não cadastrou nenhum paciente —
+// inclui quem volta ao app sem ter usado; quem já usa o app não a vê.
 const CHAVE = (userId: string) => `fisiogo:boas-vindas-vista:${userId}`;
-const CONTA_NOVA_MS = 3 * 24 * 60 * 60 * 1000;
 
 type Slide = { icon: LucideIcon; titulo: string; texto: string; visual: ReactNode };
 
@@ -140,20 +141,36 @@ export function WelcomeTour() {
   const [i, setI] = useState(0);
   const toqueX = useRef<number | null>(null);
 
+  // Mesma consulta (e cache) do contador de pacientes do Início.
+  const patientCount = useQuery({
+    queryKey: ["patient-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("patients")
+        .select("id", { count: "exact", head: true });
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+  const decidido = useRef(false);
+
   useEffect(() => {
-    // /app?boasvindas=1 força a exibição (para conferir a tela com uma conta antiga).
+    if (decidido.current) return;
+    // /app?boasvindas=1 força a exibição (para conferir a tela com qualquer conta).
     if (new URLSearchParams(window.location.search).has("boasvindas")) {
+      decidido.current = true;
       setAberto(true);
       return;
     }
-    const contaNova = Date.now() - new Date(user.created_at).getTime() < CONTA_NOVA_MS;
-    if (!contaNova) return;
+    if (patientCount.data === undefined) return;
+    decidido.current = true;
+    if (patientCount.data > 0) return;
     try {
       if (!localStorage.getItem(CHAVE(user.id))) setAberto(true);
     } catch {
       // localStorage indisponível: não mostra (melhor que mostrar sempre).
     }
-  }, [user.id, user.created_at]);
+  }, [patientCount.data, user.id]);
 
   const fechar = () => {
     try {
