@@ -27,6 +27,12 @@ export type BillingResumoSection = {
   content: string;
 };
 
+// Evolução de uma sessão, como foi registrada no app.
+export type BillingEvolucao = {
+  scheduled_at: string;
+  texto: string;
+};
+
 export type BillingReportData = {
   patientName: string;
   patientAge: number | null;
@@ -35,6 +41,11 @@ export type BillingReportData = {
   objetivos: string | null;
   exercicios: BillingExercicio[];
   resumoSections: BillingResumoSection[];
+  // Resumo do período: uma entrada por sessão (data + dia da semana + sinais
+  // vitais no cabeçalho, texto da evolução abaixo), com espaço entre elas.
+  evolucoes: BillingEvolucao[];
+  // Observações do mês: texto livre, diferente a cada fechamento.
+  observacoes: string | null;
   sessions: BillingSessionInfo[];
   total: number;
   profissional: BillingProfessionalInfo | null;
@@ -105,6 +116,25 @@ function formatPeriodRangeShort(start: Date, end: Date) {
     return `${dd(start)}–${dd(end)} ${mon(end)}`;
   }
   return `${dd(start)} ${mon(start)}–${dd(end)} ${mon(end)}`;
+}
+
+// Linhas de sinais vitais no começo da evolução ("PA: 150x100mmHg", "SpO2
+// 94%", "FC: 98bpm"...) vão para o cabeçalho da sessão, numa linha só; o resto
+// continua como texto. Sinais escritos no meio do texto ficam onde estão.
+const SINAL_VITAL = /^(PA|P\.A\.|SpO2|SpO₂|SatO2|Sat|FC|FR|T|Temp|Tax|HGT|Glicemia|Dor|EVA)(?![a-z])\s*[:=]?\s*\d/i;
+
+export function separarSinaisVitais(texto: string): { sinais: string | null; texto: string } {
+  const linhas = texto.split(/\r?\n/);
+  const sinais: string[] = [];
+  let i = 0;
+  for (; i < linhas.length; i++) {
+    const l = linhas[i].trim();
+    if (!l) continue;
+    if (SINAL_VITAL.test(l) && l.length <= 40) sinais.push(l.replace(/\s*:\s*/, " "));
+    else break;
+  }
+  const resto = linhas.slice(i).join("\n").trim();
+  return { sinais: sinais.length ? sinais.join(" · ") : null, texto: resto };
 }
 
 export function generateBillingReportPdf(data: BillingReportData): Blob {
@@ -190,14 +220,28 @@ export function generateBillingReportPdf(data: BillingReportData): Blob {
     y += 7;
   };
 
+  // Escreve linha a linha, quebrando página quando precisa (antes o bloco
+  // inteiro era conferido de uma vez e texto longo saía cortado no rodapé).
+  const writeLines = (lines: string[], x: number, lineH: number, onNewPage?: () => void) => {
+    for (const line of lines) {
+      if (y + lineH > PAGE_HEIGHT - MARGIN_BOTTOM) {
+        doc.addPage();
+        y = 20;
+        onNewPage?.();
+      }
+      doc.text(line, x, y);
+      y += lineH;
+    }
+  };
+
   const paragraph = (text: string) => {
     doc.setFont(FONT_SANS, "normal");
     doc.setFontSize(10);
     setColor(INK);
     const lines = doc.splitTextToSize(text, MAX_WIDTH) as string[];
-    ensureSpace(lines.length * 5 + 2);
-    doc.text(lines, MARGIN_X, y);
-    y += lines.length * 5 + 9;
+    ensureSpace(Math.min(lines.length, 3) * 5);
+    writeLines(lines, MARGIN_X, 5);
+    y += 4;
   };
 
   // ---- AP/Histórico e Quadro clínico (Etapa 1) — cada bloco só aparece se tiver conteúdo ----
@@ -282,30 +326,126 @@ export function generateBillingReportPdf(data: BillingReportData): Blob {
     y += 3;
   }
 
-  // ---- Resumo do período: blocos empilhados, borda esquerda teal (Etapa 3) ----
-  if (data.resumoSections.length > 0) {
+  // ---- Resumo do período: blocos opcionais + evoluções sessão a sessão ----
+  const evolucoes = [...data.evolucoes]
+    .filter((e) => e.texto.trim())
+    .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
+
+  if (data.resumoSections.length > 0 || evolucoes.length > 0) {
+    // Título junto com o começo do conteúdo (nunca sozinho no fim da página).
+    ensureSpace(34);
     blockHeading("Resumo do período");
+
     for (const section of data.resumoSections) {
-      const lines = doc.splitTextToSize(section.content, MAX_WIDTH - 6) as string[];
-      ensureSpace(6 + lines.length * 4.6);
-      const blockTop = y - 3.5;
-      doc.setFont(FONT_SANS, "bold");
+      doc.setFont(FONT_SANS, "normal");
       doc.setFontSize(9.5);
+      const lines = doc.splitTextToSize(section.content, MAX_WIDTH - 6) as string[];
+      ensureSpace(5.5 + Math.min(lines.length, 2) * 4.6);
+      let barTop = y - 3.5;
+      doc.setFont(FONT_SANS, "bold");
       setColor(NAVY);
       doc.text(section.label, MARGIN_X + 6, y);
       y += 5.5;
       doc.setFont(FONT_SANS, "normal");
+      setColor(INK);
+      const drawBar = (bottom: number) => {
+        doc.setDrawColor(TEAL[0], TEAL[1], TEAL[2]);
+        doc.setLineWidth(0.7);
+        doc.line(MARGIN_X, barTop, MARGIN_X, bottom);
+        doc.setLineWidth(0.2);
+      };
+      for (const line of lines) {
+        if (y + 4.6 > PAGE_HEIGHT - MARGIN_BOTTOM) {
+          drawBar(y - 3);
+          doc.addPage();
+          y = 20;
+          barTop = y - 3.5;
+          doc.setFont(FONT_SANS, "normal");
+          doc.setFontSize(9.5);
+          setColor(INK);
+        }
+        doc.text(line, MARGIN_X + 6, y);
+        y += 4.6;
+      }
+      drawBar(y - 3);
+      y += 6;
+    }
+
+    for (const ev of evolucoes) {
+      const { sinais, texto } = separarSinaisVitais(ev.texto);
+      const d = new Date(ev.scheduled_at);
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const semana = d.toLocaleDateString("pt-BR", { weekday: "long" });
+
+      doc.setFont(FONT_SANS, "normal");
+      doc.setFontSize(9.5);
+      const lines = texto ? (doc.splitTextToSize(texto, MAX_WIDTH - 4) as string[]) : [];
+
+      // Cabeçalho da sessão: faixa clara com marcador teal, data em negrito e
+      // sinais vitais ao lado. Fica junto de pelo menos 2 linhas do texto.
+      const bandH = 7;
+      ensureSpace(bandH + 3 + Math.min(lines.length, 2) * 4.6);
+      doc.setFillColor(TEAL_SOFT[0], TEAL_SOFT[1], TEAL_SOFT[2]);
+      doc.rect(MARGIN_X, y - 4.8, MAX_WIDTH, bandH, "F");
+      doc.setFillColor(TEAL[0], TEAL[1], TEAL[2]);
+      doc.rect(MARGIN_X, y - 4.8, 1.2, bandH, "F");
+      doc.setFont(FONT_SANS, "bold");
+      doc.setFontSize(10);
+      setColor(NAVY);
+      const titulo = `${dd}/${mm} — ${semana}`;
+      doc.text(titulo, MARGIN_X + 4, y);
+      if (sinais) {
+        const tituloW = doc.getTextWidth(titulo);
+        doc.setFont(FONT_SANS, "normal");
+        doc.setFontSize(8.5);
+        setColor(MUTED);
+        const maxSinaisW = MAX_WIDTH - 4 - tituloW - 6;
+        const sinaisTxt = (doc.splitTextToSize(sinais, maxSinaisW) as string[])[0];
+        doc.text(sinaisTxt, MARGIN_X + 4 + tituloW + 4, y);
+      }
+      y += bandH;
+
+      doc.setFont(FONT_SANS, "normal");
       doc.setFontSize(9.5);
       setColor(INK);
-      doc.text(lines, MARGIN_X + 6, y);
-      y += lines.length * 4.6;
-      doc.setDrawColor(TEAL[0], TEAL[1], TEAL[2]);
-      doc.setLineWidth(0.7);
-      doc.line(MARGIN_X, blockTop, MARGIN_X, y);
-      doc.setLineWidth(0.2);
-      y += 8;
+      writeLines(lines, MARGIN_X + 2, 4.6, () => {
+        doc.setFont(FONT_SANS, "normal");
+        doc.setFontSize(9.5);
+        setColor(INK);
+      });
+      // Espaço entre uma sessão e a próxima.
+      y += 6;
     }
     y += 2;
+  }
+
+  // ---- Observações do período: texto livre do mês (cada linha um tópico) ----
+  const observacoesItens = (data.observacoes ?? "")
+    .split("\n")
+    .map((l) => l.trim().replace(/^[•\-–*]\s*/, ""))
+    .filter(Boolean);
+
+  if (observacoesItens.length > 0) {
+    ensureSpace(24);
+    blockHeading("Observações do período");
+    const indent = 5;
+    for (const item of observacoesItens) {
+      doc.setFont(FONT_SANS, "normal");
+      doc.setFontSize(10);
+      const lines = doc.splitTextToSize(item, MAX_WIDTH - indent) as string[];
+      ensureSpace(Math.min(lines.length, 2) * 5);
+      setColor(TEAL);
+      doc.text("•", MARGIN_X + 0.5, y);
+      setColor(INK);
+      writeLines(lines, MARGIN_X + indent, 5, () => {
+        doc.setFont(FONT_SANS, "normal");
+        doc.setFontSize(10);
+        setColor(INK);
+      });
+      y += 2;
+    }
+    y += 7;
   }
 
   // ---- Cobrança: card navy com tabela Data/Valor + total (Etapa 4) ----

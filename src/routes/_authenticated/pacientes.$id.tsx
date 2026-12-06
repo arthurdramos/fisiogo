@@ -20,6 +20,7 @@ import { ArrowLeft, CalendarPlus, Download, Pencil, Plus, Share2, Trash2, Phone,
 import { addMonths, calcAge, formatCPF, formatCurrency, formatDate, formatDateTime, startOfMonth, toDatetimeLocalValue } from "@/lib/format";
 import { calcularSaldo, markSessionRealizada, sessionColorClass, sessionStatusLabel } from "@/lib/session-status";
 import { downloadBlob, generateBillingReportPdf, shareOrDownloadBlob } from "@/lib/billing-report";
+import { EvolucaoEditor, EvolucaoTexto } from "@/components/evolucao-editor";
 import { splitReceivable, type ReceivableSplit } from "@/lib/receivable";
 import { extractErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -604,7 +605,7 @@ function SessionsSection({
           <div className="mt-3">
             {editing === s.id ? (
               <div className="space-y-2">
-                <Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Evolução clínica..." />
+                <EvolucaoEditor key={s.id} value={notes} onChange={setNotes} />
                 <div className="flex gap-2">
                   <Button size="sm" onClick={() => saveNotes.mutate({ id: s.id, value: notes })}>Salvar</Button>
                   <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancelar</Button>
@@ -612,7 +613,7 @@ function SessionsSection({
               </div>
             ) : s.notes_evolucao ? (
               <div>
-                <p className="whitespace-pre-wrap text-sm">{s.notes_evolucao}</p>
+                <EvolucaoTexto notas={s.notes_evolucao} />
                 <button
                   onClick={() => { setEditing(s.id); setNotes(s.notes_evolucao ?? ""); }}
                   className="mt-2 text-xs text-primary hover:underline"
@@ -1037,12 +1038,10 @@ function BillingSection({
   );
 }
 
-type ResumoFieldKey = "estado_geral" | "sinais_vitais" | "atendimentos_realizados" | "observacoes_evolucoes";
-type TemplateFieldKey =
-  | "template_estado_geral"
-  | "template_sinais_vitais"
-  | "template_atendimentos_realizados"
-  | "template_observacoes_evolucoes";
+// Blocos opcionais do "Resumo do período" (texto que pode ser salvo como
+// padrão). As evoluções das sessões e as observações do mês têm campos próprios.
+type ResumoFieldKey = "estado_geral" | "sinais_vitais" | "atendimentos_realizados";
+type TemplateFieldKey = "template_estado_geral" | "template_sinais_vitais" | "template_atendimentos_realizados";
 
 const RESUMO_FIELDS: Array<{ key: ResumoFieldKey; label: string; templateField: TemplateFieldKey }> = [
   { key: "estado_geral", label: "Estado Geral / Cognitivo", templateField: "template_estado_geral" },
@@ -1051,11 +1050,6 @@ const RESUMO_FIELDS: Array<{ key: ResumoFieldKey; label: string; templateField: 
     key: "atendimentos_realizados",
     label: "Atendimentos realizados",
     templateField: "template_atendimentos_realizados",
-  },
-  {
-    key: "observacoes_evolucoes",
-    label: "Observações e Evoluções",
-    templateField: "template_observacoes_evolucoes",
   },
 ];
 
@@ -1087,13 +1081,10 @@ function ReportOptionsDialog({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { de } = Route.useSearch();
-  const compiledEvolucoes = useMemo(() => {
-    const comNotas = sessions.filter((s) => s.notes_evolucao);
-    if (comNotas.length === 0) return "";
-    return comNotas.map((s) => `${formatDate(s.scheduled_at)}: ${s.notes_evolucao}`).join("\n");
-  }, [sessions]);
-
-  const sessionsSemEvolucao = sessions.filter((s) => !s.notes_evolucao);
+  const sessoesOrdenadas = useMemo(
+    () => [...sessions].sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()),
+    [sessions],
+  );
 
   const [fields, setFields] = useState<
     Record<ResumoFieldKey, { include: boolean; text: string; saveTemplate: boolean }>
@@ -1105,27 +1096,19 @@ function ReportOptionsDialog({
       text: patient.template_atendimentos_realizados ?? "",
       saveTemplate: false,
     },
-    observacoes_evolucoes: {
-      include: false,
-      text: compiledEvolucoes || patient.template_observacoes_evolucoes || "",
-      saveTemplate: false,
-    },
   });
-  const [inlineNotes, setInlineNotes] = useState<Record<string, string>>({});
+  // Evoluções editáveis aqui mesmo (começam com o que foi registrado em cada
+  // sessão); o que for alterado é salvo de volta na sessão ao gerar.
+  const [evolucoes, setEvolucoes] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sessions.map((s) => [s.id, s.notes_evolucao ?? ""])),
+  );
+  const [incluirEvolucoes, setIncluirEvolucoes] = useState(true);
+  const [verEvolucoes, setVerEvolucoes] = useState(false);
+  const [observacoes, setObservacoes] = useState("");
+  const comEvolucao = sessoesOrdenadas.filter((s) => evolucoes[s.id]?.trim()).length;
 
   const setField = (key: ResumoFieldKey, patch: Partial<{ include: boolean; text: string; saveTemplate: boolean }>) => {
     setFields((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
-  };
-
-  const regenerateDraft = () => {
-    const merged = sessions
-      .map((s) => {
-        const nota = inlineNotes[s.id]?.trim() || s.notes_evolucao;
-        return nota ? `${formatDate(s.scheduled_at)}: ${nota}` : null;
-      })
-      .filter((l): l is string => l != null)
-      .join("\n");
-    setField("observacoes_evolucoes", { text: merged });
   };
 
   const generate = useMutation({
@@ -1135,10 +1118,13 @@ function ReportOptionsDialog({
       if (!user_id) throw new Error("Sem sessão");
       if (sessions.length === 0) throw new Error("Nenhuma sessão selecionada");
 
-      const notasParaSalvar = Object.entries(inlineNotes).filter(([, v]) => v.trim());
-      for (const [sessionId, value] of notasParaSalvar) {
-        const { error } = await supabase.from("sessions").update({ notes_evolucao: value }).eq("id", sessionId);
-        if (error) throw error;
+      // Salva nas sessões as evoluções escritas ou alteradas aqui.
+      for (const s of sessions) {
+        const novo = evolucoes[s.id]?.trim() ?? "";
+        if (novo && novo !== (s.notes_evolucao ?? "").trim()) {
+          const { error } = await supabase.from("sessions").update({ notes_evolucao: novo }).eq("id", s.id);
+          if (error) throw error;
+        }
       }
 
       const templateUpdates: Partial<Record<TemplateFieldKey, string | null>> = {};
@@ -1169,6 +1155,10 @@ function ReportOptionsDialog({
           observacao: ex.observacao,
         })),
         resumoSections,
+        evolucoes: incluirEvolucoes
+          ? sessions.map((s) => ({ scheduled_at: s.scheduled_at, texto: evolucoes[s.id] ?? "" }))
+          : [],
+        observacoes: observacoes.trim() || null,
         sessions,
         total,
         profissional: profile,
@@ -1260,34 +1250,67 @@ function ReportOptionsDialog({
                     Salvar este texto como padrão para os próximos fechamentos
                   </label>
 
-                  {f.key === "observacoes_evolucoes" && sessionsSemEvolucao.length > 0 && (
-                    <div className="space-y-2 rounded-md border border-dashed border-border p-2">
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs text-muted-foreground">
-                          Sessões sem evolução registrada — preencha se quiser incluir:
-                        </p>
-                        <Button type="button" size="sm" variant="ghost" onClick={regenerateDraft}>
-                          Atualizar rascunho
-                        </Button>
-                      </div>
-                      {sessionsSemEvolucao.map((s) => (
-                        <div key={s.id} className="space-y-1">
-                          <p className="text-xs font-medium">{formatDate(s.scheduled_at)}</p>
-                          <Textarea
-                            rows={2}
-                            value={inlineNotes[s.id] ?? ""}
-                            onChange={(e) => setInlineNotes((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                            placeholder="Evolução desta sessão (opcional)"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
           );
         })}
+
+        <div className="rounded-lg border border-border p-3">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={incluirEvolucoes}
+              onChange={(e) => setIncluirEvolucoes(e.target.checked)}
+              className="h-4 w-4 rounded border-border"
+            />
+            Incluir as evoluções das sessões no resumo do período
+          </label>
+          <p className="mt-1 pl-6 text-xs text-muted-foreground">
+            {comEvolucao} de {sessoesOrdenadas.length} sessões com evolução. Cada uma sai com a data, o
+            dia da semana e os sinais vitais no topo.
+          </p>
+          {incluirEvolucoes && (
+            <div className="mt-2 pl-6">
+              <Button type="button" size="sm" variant="ghost" className="px-0" onClick={() => setVerEvolucoes((v) => !v)}>
+                {verEvolucoes ? "Ocultar evoluções" : "Revisar e editar evoluções"}
+              </Button>
+              {verEvolucoes && (
+                <div className="mt-2 space-y-3">
+                  {sessoesOrdenadas.map((s) => (
+                    <div key={s.id} className="space-y-1">
+                      <p className="text-xs font-medium">{formatDate(s.scheduled_at)}</p>
+                      <EvolucaoEditor
+                        rows={evolucoes[s.id]?.trim() ? 4 : 2}
+                        value={evolucoes[s.id] ?? ""}
+                        onChange={(texto) => setEvolucoes((prev) => ({ ...prev, [s.id]: texto }))}
+                        placeholder="Evolução desta sessão (opcional)"
+                      />
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted-foreground">
+                    O que você alterar aqui também fica salvo na sessão.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-border p-3">
+          <p className="text-sm font-medium">Observações do mês</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Como foi o período, intercorrências, orientações à equipe ou à família. Cada linha vira um tópico no
+            relatório. Deixe em branco se não quiser incluir.
+          </p>
+          <Textarea
+            className="mt-2"
+            rows={4}
+            value={observacoes}
+            onChange={(e) => setObservacoes(e.target.value)}
+            placeholder={"Ex: Leve melhora na deambulação após a retomada da fisioterapia\nPA elevada em 12/11 e 17/11, comunicada à enfermeira"}
+          />
+        </div>
       </div>
       <DialogFooter className="mt-4">
         <Button onClick={() => generate.mutate()} disabled={generate.isPending}>
