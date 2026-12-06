@@ -59,9 +59,9 @@ const SLIDES: Slide[] = [
   },
   {
     icon: FileText,
-    titulo: "Relatório de cobrança em um toque",
+    titulo: "Relatório e recibo em um toque",
     texto:
-      "Sessões, valores, evolução e seus dados de pagamento num PDF pronto para mandar pelo WhatsApp ao paciente ou à família.",
+      "Sessões, valores, evolução e seus dados de pagamento num PDF pronto para o WhatsApp. E o recibo para reembolso do plano de saúde sai em 2 cliques.",
     visual: (
       <div className="rounded-xl bg-white p-4 text-left shadow-sm">
         <div className="flex items-center justify-between border-b border-border pb-2">
