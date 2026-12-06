@@ -216,13 +216,13 @@ function AuthedLayout() {
 
   return (
     <div className="flex min-h-screen bg-background">
-      <aside className="hidden w-60 shrink-0 bg-sidebar md:flex md:flex-col">
+      <aside className="hidden w-60 shrink-0 bg-sidebar md:sticky md:top-0 md:flex md:h-screen md:flex-col">
         <div className="flex h-14 items-center border-b border-sidebar-border px-5">
           <div className="rounded-md bg-white px-2.5 py-1.5">
             <img src="/logo-fisiogo-transparente.png" alt="FisioGO" className="h-7 w-auto" />
           </div>
         </div>
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
           {nav.map(({ to, label, icon: Icon }) => {
             const active = pathname === to || (to !== "/app" && pathname.startsWith(to));
             return (
